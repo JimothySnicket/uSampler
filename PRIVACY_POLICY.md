@@ -1,6 +1,6 @@
 # uSampler Privacy Policy
 
-**Last Updated:** February 2026
+**Last Updated:** December 2026
 
 ## Overview
 
@@ -9,15 +9,15 @@ uSampler is committed to protecting your privacy. This Privacy Policy explains h
 ## Data Collection and Storage
 
 ### Audio Data
-- **What we collect:** Audio recordings captured from browser tabs
+- **What we collect:** Audio recordings captured from browser tabs at your request
 - **How we use it:** Audio data is processed locally on your device for sampling, editing, and export functionality
-- **Storage:** Audio data is stored locally in your browser using Chrome's local storage API
+- **Storage:** Audio clips are auto-saved locally in your browser using IndexedDB so they persist when you close and reopen the Side Panel
 - **Transmission:** Audio data is never transmitted to external servers. All processing occurs entirely on your device.
 
 ### Settings and Preferences
-- **What we collect:** User preferences, export settings, and session data
-- **How we use it:** To maintain your preferences and restore your work sessions
-- **Storage:** Stored locally in Chrome's local storage API
+- **What we collect:** Local preferences such as your chosen export format (WAV/MP3)
+- **How we use it:** To remember your preferred format between uses
+- **Storage:** Stored locally in your browser using Chrome's `storage.local` API
 - **Transmission:** Settings are never transmitted to external servers
 
 ### Extension Usage
@@ -28,18 +28,17 @@ uSampler is committed to protecting your privacy. This Privacy Policy explains h
 
 uSampler requires the following permissions:
 
-- **tabCapture:** Required to capture audio from browser tabs
-- **activeTab:** Required to interact with the current browser tab
-- **tabs:** Required for tab management during audio capture
-- **windows:** Required to open the extension popup window
-- **downloads:** Required to save exported audio files to your device
-- **storage:** Required to save your settings and session data locally
+- **sidePanel:** Required to display uSampler docked inside Chrome's Side Panel
+- **tabCapture:** Required to capture lossless audio from browser tabs
+- **activeTab:** Required to connect to the current browser tab when you click the extension icon
+- **downloads:** Required to save exported WAV, MP3, and ZIP files to your device
+- **storage:** Required to save your export format preferences locally
 
 ## Data Security
 
 - All audio processing occurs locally on your device
 - No data is transmitted to external servers
-- Data is stored using browser-provided secure storage APIs
+- Data is stored using browser-provided local storage APIs
 - We do not have access to your audio recordings or settings
 
 ## Third-Party Services
@@ -48,13 +47,14 @@ uSampler does not use any third-party analytics, advertising, or tracking servic
 
 ## Third-Party Libraries
 
-uSampler uses open-source libraries for audio processing. See THIRD_PARTY_LICENSES.md for full details. Notable:
+uSampler uses open-source libraries for local audio processing. See THIRD_PARTY_LICENSES.md for full details. Notable:
 - **LAME** (via lamejs) for MP3 encoding — LGPL-3.0 license
 - All libraries run locally; none transmit data externally
 
 ## Data Deletion
 
 You can delete your data at any time by:
+- Deleting individual clips inside uSampler
 - Clearing extension data through Chrome's extension management page
 - Uninstalling the extension (this removes all locally stored data)
 

@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Weekly Monday 08:00 UTC check to catch newly disclosed dependency vulnerabilities
+    - cron: '0 8 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies (strict lockfile)
+        run: npm ci
+
+      - name: Security audit (dependencies)
+        run: npm audit --audit-level=moderate
+
+      - name: Type-check and build extension
+        run: npm run build
+
+      - name: Verify extension manifest and assets
+        run: npm run verify:manifest

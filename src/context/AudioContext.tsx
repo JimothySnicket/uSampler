@@ -3,19 +3,19 @@ import { AudioEngine, AudioState } from '../core/AudioEngine.js';
 import { debug, debugError } from '../utils/logger';
 
 interface AudioContextType {
-    engine: AudioEngine | null;
+    engine: AudioEngine;
     state: string;
-    isArmed: boolean;
-    statusMessage: string;
+    isReady: boolean;
     connectionStatus: 'disconnected' | 'connecting' | 'connected';
-    initialize: (streamId: string) => Promise<void>;
-    toggleArm: () => void;
-    startRecording: () => void;
-    stopRecording: () => void;
-    playSample: (sample: any, loop: boolean) => void;
-    stopPlayback: () => void;
+    sourceTitle: string;
+    isTabCapture: boolean;
+    monitorMuted: boolean;
+    connectCurrentTab: () => Promise<boolean>;
     selectSource: () => Promise<boolean>;
-    connectToTab: (tabId: number) => Promise<boolean>;
+    toggleMonitorMute: () => void;
+    startRecording: () => boolean;
+    stopRecording: () => void;
+    stopPlayback: () => void;
     setRecordingCallback: (callback: (blob: Blob, audioBuffer: AudioBuffer | null) => void) => void;
 }
 
@@ -30,237 +30,169 @@ export const useAudio = () => {
 export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const engineRef = useRef<AudioEngine>(new AudioEngine());
     const [state, setState] = useState<string>(AudioState.IDLE);
-    const [isArmed, setIsArmed] = useState(false);
+    const [isReady, setIsReady] = useState(false);
+    const [connectionStatus, setConnectionStatus] = useState<'disconnected' | 'connecting' | 'connected'>('disconnected');
+    const [sourceTitle, setSourceTitle] = useState<string>('No tab connected');
+    const [isTabCapture, setIsTabCapture] = useState(false);
+    const [monitorMuted, setMonitorMuted] = useState(false);
 
-    // Initialize audio context immediately
-    useEffect(() => {
-        if (engineRef.current && !engineRef.current.context) {
-            engineRef.current.initContext();
-        }
-    }, []);
-
-    // Callback setup
-    const setRecordingCallback = (callback: (blob: Blob, audioBuffer: AudioBuffer | null) => void) => {
-        if (engineRef.current) {
-            engineRef.current.onRecordingStopped = (blob: Blob, audioBuffer: AudioBuffer | null) => {
-                debug('[AudioContext] Recording stopped callback fired');
-                setState(AudioState.IDLE);
-                engineRef.current?.stopThresholdMonitoring();
-                callback(blob, audioBuffer);
-            };
-        }
-    };
-
-    // Threshold monitoring callback
     useEffect(() => {
         const engine = engineRef.current;
-        engine.onThresholdExceeded = () => {
-            debug('[AudioContext] Threshold exceeded');
-            if (engine.state === AudioState.ARMED) {
-                engine.stopThresholdMonitoring();
-                engine.startRecording();
-                setState(AudioState.RECORDING);
-                // Disarm when recording starts automatically from threshold
-                setIsArmed(false);
-            }
+        let cancelled = false;
+
+        engine.onSourceDisconnected = () => {
+            if (cancelled) return;
+            setConnectionStatus('disconnected');
+            setIsTabCapture(false);
+            setSourceTitle('Tab closed — switch tab');
+            setState(AudioState.IDLE);
+        };
+
+        engine.initContext()
+            .then(() => {
+                if (!cancelled) setIsReady(true);
+            })
+            .catch((err) => debugError('[AudioContext] initContext failed:', err));
+
+        return () => {
+            cancelled = true;
+            engine.disconnectStream();
         };
     }, []);
 
-    // Threshold monitoring loop
-    useEffect(() => {
-        if (!isArmed || state === AudioState.RECORDING) return;
-
-        let animId: number;
-        const monitor = () => {
-            if (engineRef.current && isArmed && state === AudioState.ARMED) {
-                engineRef.current.checkThreshold();
-            }
-            animId = requestAnimationFrame(monitor);
+    const setRecordingCallback = useCallback((callback: (blob: Blob, audioBuffer: AudioBuffer | null) => void) => {
+        engineRef.current.onRecordingStopped = (blob: Blob, audioBuffer: AudioBuffer | null) => {
+            debug('[AudioContext] Recording stopped');
+            setState(AudioState.IDLE);
+            callback(blob, audioBuffer);
         };
-        animId = requestAnimationFrame(monitor);
+    }, []);
 
-        return () => cancelAnimationFrame(animId);
-    }, [isArmed, state]);
-
-    const [statusMessage, setStatusMessage] = useState<string>('');
-    const [connectionStatus, setConnectionStatus] = useState<'disconnected' | 'connecting' | 'connected'>('disconnected');
-
-    const initialize = async (streamId: string) => {
-        if (engineRef.current) {
-            engineRef.current.initContext();
-            if (streamId) {
-                setConnectionStatus('connecting');
-                setStatusMessage('Connecting to stream...');
-                const success = await engineRef.current.connectStream(streamId);
-                if (success) {
-                    debug('[AudioContext] Audio Stream Connected');
-                    setConnectionStatus('connected');
-                    setStatusMessage('Connected');
-                } else {
-                    debugError('[AudioContext] Audio Stream Connection Failed');
-                    setConnectionStatus('disconnected');
-                    setStatusMessage('Connection Failed');
-                }
-            }
+    const connectCurrentTab = useCallback(async (): Promise<boolean> => {
+        const engine = engineRef.current;
+        if (typeof chrome === 'undefined' || !chrome.tabs || !chrome.tabCapture) {
+            return false;
         }
-    };
-
-    const selectSource = async (): Promise<boolean> => {
-        if (engineRef.current) {
-            try {
-                setConnectionStatus('connecting');
-                setStatusMessage('Selecting source...');
-                const success = await engineRef.current.connectDisplayMedia();
-                if (success) {
-                    debug('[AudioContext] Source connected (DisplayMedia), Auto-Arming...');
-                    setConnectionStatus('connected');
-                    setStatusMessage('Source Connected');
-                    // Atomic State Transition: Auto-Arm immediately
-                    if (state !== AudioState.RECORDING) {
-                        setState(AudioState.ARMED);
-                        engineRef.current.state = AudioState.ARMED;
-                        setIsArmed(true);
-                        engineRef.current.startThresholdMonitoring();
-                    }
-                    return true;
-                } else {
-                    setConnectionStatus('disconnected');
-                    setStatusMessage('');
-                }
-            } catch (err) {
-                debugError('[AudioContext] Error selecting source:', err);
-                setConnectionStatus('disconnected');
-                setStatusMessage('Selection Cancelled');
-            }
-        }
-        return false;
-    };
-
-    const connectToTab = async (tabId: number): Promise<boolean> => {
-        if (!engineRef.current) return false;
 
         setConnectionStatus('connecting');
-        setStatusMessage('Connecting to Tab...');
+        try {
+            const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+            const tab = tabs?.[0];
+            if (!tab?.id) {
+                setConnectionStatus('disconnected');
+                return false;
+            }
 
-        return new Promise((resolve) => {
-            try {
-                // chrome.tabCapture types should now be available
-                chrome.tabCapture.getMediaStreamId({ targetTabId: tabId }, async (streamId: string) => {
-                    if (chrome.runtime.lastError || !streamId) {
-                        debugError('[AudioContext] Error getting stream ID:', chrome.runtime.lastError);
-                        setConnectionStatus('disconnected');
-                        setStatusMessage('Connection Failed');
-                        resolve(false);
+            // Skip restricted browser pages cleanly
+            if (tab.url && (tab.url.startsWith('chrome://') || tab.url.startsWith('chrome-extension://') || tab.url.startsWith('edge://'))) {
+                setConnectionStatus('disconnected');
+                setSourceTitle('Open a tab with audio');
+                return false;
+            }
+
+            const streamId = await new Promise<string | null>((resolve) => {
+                chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id }, (id: string) => {
+                    if (chrome.runtime.lastError || !id) {
+                        debug('[AudioContext] tabCapture unavailable:', chrome.runtime.lastError?.message);
+                        resolve(null);
                         return;
                     }
-
-                    const success = await engineRef.current!.connectStream(streamId);
-                    if (success) {
-                        debug('[AudioContext] Connected to Tab Stream!');
-                        setConnectionStatus('connected');
-                        setStatusMessage('Tab Connected');
-                        // Auto-arm on successful silent connection
-                        if (state !== AudioState.RECORDING) {
-                            setState(AudioState.ARMED);
-                            engineRef.current!.state = AudioState.ARMED;
-                            setIsArmed(true);
-                            engineRef.current!.startThresholdMonitoring();
-                        }
-                        resolve(true);
-                    } else {
-                        setConnectionStatus('disconnected');
-                        setStatusMessage('Stream Connection Failed');
-                        resolve(false);
-                    }
+                    resolve(id);
                 });
-            } catch (error) {
-                debugError('[AudioContext] Error in connectToTab:', error);
+            });
+
+            if (!streamId) {
                 setConnectionStatus('disconnected');
-                setStatusMessage('Error Connecting');
-                resolve(false);
+                return false;
             }
-        });
-    };
 
-    const toggleArm = useCallback(() => {
+            const ok = await engine.connectStream(streamId);
+            if (ok) {
+                setConnectionStatus('connected');
+                setIsTabCapture(true);
+                setSourceTitle(tab.title || 'Current Tab');
+                return true;
+            }
+
+            setConnectionStatus('disconnected');
+            return false;
+        } catch (err) {
+            debugError('[AudioContext] connectCurrentTab failed:', err);
+            setConnectionStatus('disconnected');
+            return false;
+        }
+    }, []);
+
+    const selectSource = useCallback(async (): Promise<boolean> => {
         const engine = engineRef.current;
-        if (!engine) return;
+        setConnectionStatus('connecting');
+        try {
+            const ok = await engine.connectDisplayMedia();
+            if (ok) {
+                const trackLabel = engine.activeStream?.getAudioTracks?.()[0]?.label;
+                setConnectionStatus('connected');
+                setIsTabCapture(false);
+                setSourceTitle(trackLabel && !trackLabel.startsWith('tab:') ? trackLabel : 'Shared Tab Audio');
+                return true;
+            }
+            setConnectionStatus(engine.sourceNode ? 'connected' : 'disconnected');
+            return false;
+        } catch (err) {
+            debugError('[AudioContext] selectSource failed:', err);
+            setConnectionStatus(engine.sourceNode ? 'connected' : 'disconnected');
+            return false;
+        }
+    }, []);
 
-        // Atomic state update - update all states synchronously
-        if (state === AudioState.IDLE) {
-            // Arm: Update React state first for immediate visual feedback
-            setIsArmed(true);
-            setState(AudioState.ARMED);
-            // Then update engine state and start monitoring
-            engine.state = AudioState.ARMED;
-            engine.startThresholdMonitoring();
-        } else if (state === AudioState.ARMED) {
-            // Disarm: Update React state first for immediate visual feedback
-            setIsArmed(false);
+    const toggleMonitorMute = useCallback(() => {
+        setMonitorMuted((prev) => {
+            const next = !prev;
+            engineRef.current.setMonitorMuted(next);
+            return next;
+        });
+    }, []);
+
+    const startRecording = useCallback((): boolean => {
+        const started = engineRef.current.startRecording();
+        if (started) {
+            setState(AudioState.RECORDING);
+            return true;
+        }
+        setState(AudioState.IDLE);
+        return false;
+    }, []);
+
+    const stopRecording = useCallback(() => {
+        if (state === AudioState.RECORDING) {
+            engineRef.current.stopRecording();
             setState(AudioState.IDLE);
-            // Then update engine state and stop monitoring
-            engine.state = AudioState.IDLE;
-            engine.stopThresholdMonitoring();
         }
     }, [state]);
 
-    const startRecording = () => {
-        if (engineRef.current) {
-            engineRef.current.stopThresholdMonitoring();
-            const started = engineRef.current.startRecording();
-            if (started) {
-                setState(AudioState.RECORDING);
-                // Disarm when recording starts - user can re-arm for next sample if needed
-                setIsArmed(false);
-            } else {
-                debugError('[AudioContext] Failed to start recording');
-                setState(AudioState.IDLE);
-            }
-        }
-    };
-
-    const stopRecording = () => {
-        debug('[AudioContext] stopRecording called');
-        if (engineRef.current && state === AudioState.RECORDING) {
-            engineRef.current.stopRecording();
-            // Force state update to ensure UI doesn't get stuck if callback fails
-            setState(AudioState.IDLE);
-        }
-    };
-
-    const playSample = (sample: any, loop: boolean) => {
-        if (engineRef.current) {
-            engineRef.current.play(sample.buffer, sample.trimStart, sample.trimEnd, loop);
-        }
-    };
-
-    const stopPlayback = () => {
-        if (engineRef.current) {
-            engineRef.current.stop();
-        }
-    };
-
-    const value = {
-        engine: engineRef.current,
-        state,
-        isArmed,
-        statusMessage,
-        connectionStatus,
-        initialize,
-        toggleArm,
-        startRecording,
-        stopRecording,
-        playSample,
-        stopPlayback,
-        selectSource,
-        connectToTab,
-        setRecordingCallback
-    };
+    const stopPlayback = useCallback(() => {
+        engineRef.current.stop();
+    }, []);
 
     return (
-        <AudioContext.Provider value={value}>
+        <AudioContext.Provider
+            value={{
+                engine: engineRef.current,
+                state,
+                isReady,
+                connectionStatus,
+                sourceTitle,
+                isTabCapture,
+                monitorMuted,
+                connectCurrentTab,
+                selectSource,
+                toggleMonitorMute,
+                startRecording,
+                stopRecording,
+                stopPlayback,
+                setRecordingCallback,
+            }}
+        >
             {children}
         </AudioContext.Provider>
     );
 };
-

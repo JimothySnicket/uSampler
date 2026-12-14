@@ -3,7 +3,7 @@
  * Handles serialization and deserialization of AudioBuffers
  */
 
-import { Sample } from '../../types';
+import { Sample, StemTag } from '../../types';
 
 export interface StoredSample {
     id: string;
@@ -18,6 +18,8 @@ export interface StoredSample {
         tags?: string[];
         trimStart?: number;
         trimEnd?: number;
+        stemTag?: StemTag;
+        normalized?: boolean;
     };
 }
 
@@ -154,7 +156,9 @@ export async function serializeSample(sample: Sample): Promise<StoredSample> {
             waveform: sample.waveform,
             tags: sample.tags,
             trimStart: sample.trimStart,
-            trimEnd: sample.trimEnd
+            trimEnd: sample.trimEnd,
+            stemTag: sample.stemTag,
+            normalized: sample.normalized,
         }
     };
 }
@@ -168,17 +172,24 @@ export async function deserializeSample(
 ): Promise<Sample> {
     const buffer = await arrayBufferToAudioBuffer(stored.audioData, audioContext);
 
+    const wavBytes = stored.length * stored.numberOfChannels * 2 + 44;
+    const sizeLabel = wavBytes < 1024 * 1024
+        ? `${Math.max(1, Math.round(wavBytes / 1024))} KB`
+        : `${(wavBytes / (1024 * 1024)).toFixed(1)} MB`;
+
     return {
         id: stored.id,
         name: stored.metadata.name,
         duration: stored.metadata.duration,
-        size: `${(stored.audioData.byteLength / 1024 / 1024).toFixed(2)} MB`,
+        size: sizeLabel,
         waveform: stored.metadata.waveform || [],
         tags: stored.metadata.tags || [],
         buffer,
         blob: undefined, // Will be regenerated if needed
         trimStart: stored.metadata.trimStart,
         trimEnd: stored.metadata.trimEnd,
+        stemTag: stored.metadata.stemTag,
+        normalized: stored.metadata.normalized,
     };
 }
 

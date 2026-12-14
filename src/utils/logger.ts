@@ -1,4 +1,4 @@
-import { DEBUG } from '../../constants';
+const DEBUG = Boolean((import.meta as any).env?.DEV);
 
 export function debug(...args: any[]) {
     if (DEBUG) {

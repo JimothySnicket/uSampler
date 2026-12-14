@@ -1,4 +1,3 @@
-
 export declare const AudioState: {
     IDLE: string;
     ARMED: string;
@@ -8,6 +7,9 @@ export declare const AudioState: {
 export declare class AudioEngine {
     context: AudioContext | null;
     sourceNode: MediaStreamAudioSourceNode | null;
+    activeStream: MediaStream | null;
+    isTabCaptureSource: boolean;
+    monitorMuted: boolean;
     analyserNode: AnalyserNode | null;
     inputSplitter: ChannelSplitterNode | null;
     inputAnalyserL: AnalyserNode | null;
@@ -27,12 +29,17 @@ export declare class AudioEngine {
     onRecordingStopped: ((blob: Blob, audioBuffer: AudioBuffer | null) => void) | null;
     onPlaybackEnded: (() => void) | null;
     onThresholdExceeded: (() => void) | null;
+    onSourceDisconnected: (() => void) | null;
     outputVolume: number;
-    threshold: number;
-    isMonitoringThreshold: boolean;
+    eqEnabled: boolean;
+    noiseGateEnabled: boolean;
+    noiseGateSensitivity: number;
+    noiseGateAmount: number;
 
     constructor();
     initContext(): Promise<void>;
+    disconnectStream(): void;
+    setMonitorMuted(muted: boolean): void;
     connectStream(streamId: string): Promise<boolean>;
     connectDisplayMedia(): Promise<boolean>;
     startRecording(): boolean;
@@ -42,19 +49,16 @@ export declare class AudioEngine {
     playSnippet(buffer: AudioBuffer, startPct: number, durationSec?: number): void;
     getAnalyserData(timeData: Uint8Array): void;
     getStereoLevels(): { left: number; right: number };
+    getInputLevel(): number;
     setVolume(val: number): void;
     processLiveAudio(timeData: Uint8Array): void;
-    checkThreshold(): void;
-    startThresholdMonitoring(): void;
-    stopThresholdMonitoring(): void;
-    crop(sample: any): Promise<AudioBuffer | null>;
+    crop(sample: { buffer: AudioBuffer; trimStart: number; trimEnd: number }, options?: { declick?: boolean }): Promise<AudioBuffer | null>;
     normalize(buffer: AudioBuffer): Promise<AudioBuffer>;
     reverse(buffer: AudioBuffer): Promise<AudioBuffer>;
     resampleBuffer(buffer: AudioBuffer, targetSampleRate: number): Promise<AudioBuffer>;
-    downsample(buffer: AudioBuffer, targetRate: number): Promise<AudioBuffer>;
-    bitcrush(buffer: AudioBuffer, bitDepth: number): AudioBuffer;
     applyEffectsAndResample(buffer: AudioBuffer, targetSampleRate?: number | null): Promise<AudioBuffer>;
-
+    applyNoiseGateOffline(buffer: AudioBuffer, sensitivity: number, amount: number): AudioBuffer;
+    setNoiseGate(enabled?: boolean, sensitivity?: number, amount?: number): void;
     setEQ(params: {
         enabled?: boolean;
         lowGain?: number;

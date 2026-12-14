@@ -10,6 +10,10 @@ export class AudioEngine {
 
         // Input Routing (Source -> Analyser -> InputSplitter -> Analysers -> RecorderNode)
         this.sourceNode = null;
+        this.activeStream = null;
+        this.isTabCaptureSource = false;
+        this.monitorGainNode = null;
+        this.monitorMuted = false;
         this.analyserNode = null; // Main analyser (mono/mix) - kept for visualizer
         this.inputSplitter = null;
         this.inputAnalyserL = null; // Stereo Input L
@@ -34,14 +38,15 @@ export class AudioEngine {
         this.onRecordingStopped = null; // (blob, audioBuffer) => void
         this.onPlaybackEnded = null; // () => void
         this.onThresholdExceeded = null; // () => void
+        this.onSourceDisconnected = null; // () => void
 
         this.outputVolume = 1.0;
         this.threshold = 75; // 0-100, maps to 0.0-1.0 amplitude (default 75%)
         this.isMonitoringThreshold = false;
         this.thresholdTriggered = false; // Prevent multiple triggers
 
-        // EQ state
-        this.eqEnabled = true;
+        // EQ state (disabled until user turns it on)
+        this.eqEnabled = false;
         this.lowGain = 0; // dB
         this.lowFreq = 100; // Hz
         this.midGain = 0; // dB
@@ -52,6 +57,12 @@ export class AudioEngine {
         this.lowFilter = null;
         this.midFilter = null;
         this.highFilter = null;
+
+        // Noise gate state (disabled until user turns it on)
+        this.noiseGateEnabled = false;
+        this.noiseGateSensitivity = 0.4;
+        this.noiseGateAmount = 0.6;
+        this.noiseGateNode = null;
 
         // Metering Buffers
         this.meterDataL = new Uint8Array(2048);
@@ -86,6 +97,11 @@ export class AudioEngine {
 
         this.inputAnalyserL.connect(this.keepAliveGain);
         this.inputAnalyserR.connect(this.keepAliveGain);
+
+        // Passthrough monitor gain so chrome.tabCapture keeps the tab audible
+        this.monitorGainNode = this.context.createGain();
+        this.monitorGainNode.gain.value = this.monitorMuted ? 0 : 1.0;
+        this.monitorGainNode.connect(this.context.destination);
 
         // --- Output Chain Setup ---
         this.masterGainNode = this.context.createGain();
@@ -144,14 +160,34 @@ export class AudioEngine {
         return this.context ? this.context.sampleRate : 48000; // Default fallback
     }
 
-    async connectStream(streamId) {
-        if (!this.context) await this.initContext();
-
+    disconnectStream() {
         if (this.sourceNode) {
-            console.log("Audio source already connected, disconnecting previous...");
-            this.sourceNode.disconnect();
+            try { this.sourceNode.disconnect(); } catch (e) { /* ignore */ }
             this.sourceNode = null;
         }
+        if (this.activeStream) {
+            try {
+                this.activeStream.getTracks().forEach(t => t.stop());
+            } catch (e) { /* ignore */ }
+            this.activeStream = null;
+        }
+        this.isTabCaptureSource = false;
+    }
+
+    setMonitorMuted(muted) {
+        this.monitorMuted = Boolean(muted);
+        if (this.monitorGainNode && this.context) {
+            this.monitorGainNode.gain.setTargetAtTime(
+                this.monitorMuted ? 0 : 1.0,
+                this.context.currentTime,
+                0.01
+            );
+        }
+    }
+
+    async connectStream(streamId) {
+        if (!this.context) await this.initContext();
+        this.disconnectStream();
 
         try {
             const stream = await navigator.mediaDevices.getUserMedia({
@@ -167,18 +203,18 @@ export class AudioEngine {
                 await this.context.resume();
             }
 
-            this.setupSource(stream);
+            this.activeStream = stream;
+            this.isTabCaptureSource = true;
+            this.setupSource(stream, true);
 
             // Handle stream ending (e.g. tab closed)
-            stream.getAudioTracks()[0].addEventListener('ended', () => {
-                console.log("Tab media stream ended");
-                if (this.sourceNode) {
-                    this.sourceNode.disconnect();
-                    this.sourceNode = null;
+            stream.getAudioTracks()[0]?.addEventListener('ended', () => {
+                if (this.activeStream === stream) {
+                    this.disconnectStream();
+                    if (this.onSourceDisconnected) this.onSourceDisconnected();
                 }
             });
 
-            console.log("Connected Tab Stream");
             return true;
         } catch (err) {
             console.error('Error connecting stream:', err);
@@ -188,11 +224,6 @@ export class AudioEngine {
 
     async connectDisplayMedia() {
         if (!this.context) await this.initContext();
-
-        if (this.sourceNode) {
-            console.log("Audio source already connected");
-            return true;
-        }
 
         try {
             const stream = await navigator.mediaDevices.getDisplayMedia({
@@ -214,21 +245,18 @@ export class AudioEngine {
                 return false;
             }
 
-            if (this.sourceNode) {
-                this.sourceNode.disconnect();
-            }
+            this.disconnectStream();
+            this.activeStream = stream;
+            this.isTabCaptureSource = false;
+            this.setupSource(stream, false);
 
-            this.setupSource(stream);
-
-            stream.getAudioTracks()[0].addEventListener('ended', () => {
-                console.log("Display media stream ended");
-                if (this.sourceNode) {
-                    this.sourceNode.disconnect();
-                    this.sourceNode = null;
+            stream.getAudioTracks()[0]?.addEventListener('ended', () => {
+                if (this.activeStream === stream) {
+                    this.disconnectStream();
+                    if (this.onSourceDisconnected) this.onSourceDisconnected();
                 }
             });
 
-            console.log("Connected Display Media");
             return true;
         } catch (err) {
             console.error('Error connecting display media:', err);
@@ -236,7 +264,7 @@ export class AudioEngine {
         }
     }
 
-    setupSource(stream) {
+    setupSource(stream, passthrough = false) {
         this.sourceNode = this.context.createMediaStreamSource(stream);
 
         // Connection 1: Source -> Main Visualizer Analyser (-> RecorderNode via setupPCMRecorder)
@@ -244,6 +272,11 @@ export class AudioEngine {
 
         // Connection 2: Source -> Input Splitter -> Stereo Levels
         this.sourceNode.connect(this.inputSplitter);
+
+        // Connection 3: For tabCapture, route audio back to speakers so the user keeps hearing the tab
+        if (passthrough && this.monitorGainNode) {
+            this.sourceNode.connect(this.monitorGainNode);
+        }
     }
 
     setupPCMRecorder() {
@@ -343,6 +376,9 @@ export class AudioEngine {
     }
 
     startRecording() {
+        if (this.context && this.context.state === 'suspended') {
+            this.context.resume().catch(() => {});
+        }
         if (this.recorderNode) {
             this.recordingBuffer = [];
             try {
@@ -385,6 +421,9 @@ export class AudioEngine {
     }
 
     play(buffer, trimStart, trimEnd, loop = false, playbackRate = 1.0) {
+        if (this.context && this.context.state === 'suspended') {
+            this.context.resume().catch(() => {});
+        }
         this.stop();
 
         // Reset noise gate state when starting new playback to prevent gain accumulation
@@ -625,6 +664,22 @@ export class AudioEngine {
         };
     }
 
+    getInputLevel() {
+        if (!this.sourceNode || !this.inputAnalyserL || !this.inputAnalyserR) {
+            return 0;
+        }
+        this.inputAnalyserL.getByteTimeDomainData(this.meterDataL);
+        this.inputAnalyserR.getByteTimeDomainData(this.meterDataR);
+        let max = 0;
+        for (let i = 0; i < this.meterDataL.length; i += 4) {
+            const ampL = Math.abs((this.meterDataL[i] - 128) / 128);
+            const ampR = Math.abs((this.meterDataR[i] - 128) / 128);
+            if (ampL > max) max = ampL;
+            if (ampR > max) max = ampR;
+        }
+        return max;
+    }
+
     checkThreshold() {
         if (!this.analyserNode || !this.isMonitoringThreshold || this.state === AudioState.RECORDING) {
             return;
@@ -689,21 +744,69 @@ export class AudioEngine {
 
     // --- Processing methods same as before ---
 
-    async crop(sample) {
+    async crop(sample, options = {}) {
         const buffer = sample.buffer;
-        const startFrame = Math.floor(sample.trimStart * buffer.length);
-        const endFrame = Math.floor(sample.trimEnd * buffer.length);
-        const frameCount = endFrame - startFrame;
+        const declick = options.declick !== false; // Default true: zero-crossing snap + 3ms micro-fade
 
+        let startFrame = Math.max(0, Math.min(buffer.length - 1, Math.floor(sample.trimStart * buffer.length)));
+        let endFrame = Math.max(startFrame + 1, Math.min(buffer.length, Math.floor(sample.trimEnd * buffer.length)));
+
+        // Snap both edges to nearest zero-crossing within ~5ms window to eliminate DC jumps
+        if (declick && buffer.length > 4) {
+            const refData = buffer.getChannelData(0);
+            const searchRadius = Math.min(256, Math.floor(buffer.sampleRate * 0.005));
+
+            const findNearestZeroCrossing = (target, minIdx, maxIdx) => {
+                let bestIdx = target;
+                let bestDist = Infinity;
+                const lo = Math.max(minIdx + 1, target - searchRadius);
+                const hi = Math.min(maxIdx - 1, target + searchRadius);
+                for (let idx = lo; idx <= hi; idx++) {
+                    const prev = refData[idx - 1];
+                    const curr = refData[idx];
+                    if ((prev <= 0 && curr >= 0) || (prev >= 0 && curr <= 0)) {
+                        const dist = Math.abs(idx - target);
+                        if (dist < bestDist) {
+                            bestDist = dist;
+                            bestIdx = idx;
+                        }
+                    }
+                }
+                return bestIdx;
+            };
+
+            if (startFrame > 0) {
+                startFrame = findNearestZeroCrossing(startFrame, 0, endFrame - 1);
+            }
+            if (endFrame < buffer.length) {
+                endFrame = findNearestZeroCrossing(endFrame, startFrame + 1, buffer.length);
+            }
+        }
+
+        const frameCount = endFrame - startFrame;
         if (frameCount <= 0) return null;
 
         const newBuffer = this.context.createBuffer(buffer.numberOfChannels, frameCount, buffer.sampleRate);
+        const fadeSamples = declick
+            ? Math.min(Math.floor(buffer.sampleRate * 0.003), Math.floor(frameCount / 4))
+            : 0;
 
         for (let i = 0; i < buffer.numberOfChannels; i++) {
             const oldData = buffer.getChannelData(i);
             const newData = newBuffer.getChannelData(i);
             for (let j = 0; j < frameCount; j++) {
-                newData[j] = oldData[startFrame + j];
+                let val = oldData[startFrame + j];
+                if (fadeSamples > 0) {
+                    if (j < fadeSamples) {
+                        // Smooth 3ms raised-cosine attack
+                        val *= 0.5 * (1 - Math.cos((Math.PI * j) / fadeSamples));
+                    } else if (j >= frameCount - fadeSamples) {
+                        // Smooth 3ms raised-cosine decay
+                        const tailIdx = frameCount - 1 - j;
+                        val *= 0.5 * (1 - Math.cos((Math.PI * tailIdx) / fadeSamples));
+                    }
+                }
+                newData[j] = val;
             }
         }
         return newBuffer;

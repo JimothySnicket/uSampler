@@ -1,9 +1,11 @@
+export type StemTag = 'vocals' | 'instrumental';
+
 export interface Sample {
   id: string;
   name: string;
-  duration: string; // Display string like "0:04"
+  duration: string;
   size: string;
-  waveform: number[]; // Array of normalized amplitudes 0-1
+  waveform: number[];
   tags: string[];
 
   // Real Audio Props
@@ -13,25 +15,12 @@ export interface Sample {
   trimStart?: number;
   trimEnd?: number;
 
-  // Processing States
-  isTimeStretching?: boolean;
+  // v2 metadata
+  stemTag?: StemTag;
+  normalized?: boolean;
 }
 
 export interface Region {
   start: number; // 0-1 percentage
   end: number;   // 0-1 percentage
-}
-
-export interface SourceTab {
-  id: string;
-  title: string;
-  icon: string; // url or name
-  url: string;
-  isActive: boolean;
-}
-
-export enum TabView {
-  MAIN = 'MAIN',
-  EQ = 'EQ',
-  TIME_STRETCH = 'TIME_STRETCH'
 }

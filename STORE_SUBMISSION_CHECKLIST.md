@@ -1,60 +1,34 @@
-# Chrome Web Store Submission Checklist
+# Chrome Web Store Submission Checklist (v2.0.0)
 
 ## Completed
 
-### Code & Build
-- [x] Manifest V3 compliant
-- [x] Service worker (no persistent background)
-- [x] CSP configured for WebAssembly (`wasm-unsafe-eval`)
-- [x] Production build clean (`npm run build`)
+### Code, Security & Build
+- [x] Manifest V3 compliant (`public/manifest.json` v2.0.0)
+- [x] Docked Side Panel (`sidePanel` API, no floating popup window)
+- [x] Strict CSP (`script-src 'self'; object-src 'self'`)
+- [x] Production build clean (`npm run build` + `npm run verify:manifest`)
 - [x] TypeScript type-check passes
-- [x] All dead code removed (ADSR, RNNoise, stem sep, premium gating, BPM/key detection)
-- [x] Debug logging gated behind DEBUG flag
-- [x] No console.log/warn/error in production code (all use logger utility)
-- [x] Lossless PCM recording via AudioWorklet (replaced MediaRecorder/Opus)
-
-### Icons
-- [x] icon16.png (16x16)
-- [x] icon32.png (32x32)
-- [x] icon48.png (48x48)
-- [x] icon128.png (128x128)
-
-### Permissions (all justified)
-- [x] `tabCapture` — audio capture from tabs
-- [x] `activeTab` — interact with current tab
-- [x] `tabs` — tab management for capture
-- [x] `windows` — popup window creation
-- [x] `downloads` — export audio files
-- [x] `storage` — session/settings persistence
-
-### Documentation
-- [x] Privacy Policy (`PRIVACY_POLICY.md`)
-- [x] Store Description (`STORE_DESCRIPTION.md`)
-- [x] Third-party license attribution (`THIRD_PARTY_LICENSES.md`)
-- [x] README (`README.md`)
-- [x] `homepage_url` in manifest.json
-
-### Security & Compliance
+- [x] Minimal runtime dependencies (4 packages: `react`, `react-dom`, `lucide-react`, `jszip`)
 - [x] `npm audit` — 0 vulnerabilities
-- [x] All processing local (no external API calls)
-- [x] No user data transmitted externally
-- [x] LAME/lamejs LGPL-3.0 attribution included
-- [x] All dependency licenses documented
+- [x] GitHub Actions CI + Dependabot configured
 
-## Remaining (Manual)
+### Permissions (all minimal and justified)
+- [x] `sidePanel` — display uSampler docked inside Chrome's Side Panel
+- [x] `tabCapture` — capture lossless audio from browser tabs
+- [x] `activeTab` — connect to the active tab when clicking the toolbar icon
+- [x] `downloads` — save exported WAV, MP3, and ZIP files
+- [x] `storage` — persist export format preferences locally
 
-### Screenshots
-Capture 5 screenshots (1280x800px recommended):
-1. Main interface with waveform and transport controls
-2. Waveform editing — crop/region selection
-3. EQ controls with visual feedback
-4. Export dialog with format options
-5. Sample management sidebar with multiple samples
+### Documentation & Compliance
+- [x] Privacy Policy updated ([PRIVACY_POLICY.md](./PRIVACY_POLICY.md) & [docs/privacy-policy.md](./docs/privacy-policy.md))
+- [x] Store Description updated ([STORE_DESCRIPTION.md](./STORE_DESCRIPTION.md))
+- [x] Third-party license attribution ([THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md)) — LAME LGPL-3.0 included
+- [x] README updated ([README.md](./README.md))
+- [x] 100% local processing, zero analytics/telemetry
 
-### Store Submission
-1. ~~Host privacy policy at public URL~~ — GitHub Pages: `https://jimothysnicket.github.io/uSampler/privacy-policy`
-   - Enable in repo Settings → Pages → Source: `dev/stem-separation` / `docs`
-2. Capture screenshots
-3. Submit to Chrome Web Store Developer Dashboard
-4. Select category: "Productivity" or "Entertainment"
-5. Await review (typically 1-7 days)
+## Remaining (Manual on Chrome Web Store Dashboard)
+
+1. Upload `uSampler-v2.0.0.zip` in the Chrome Web Store Developer Dashboard
+2. Update the listing description from `STORE_DESCRIPTION.md` and refresh screenshots to show the new Side Panel UI
+3. Confirm the single-purpose & permission justifications (`sidePanel` added, `windows` removed)
+4. Submit for review

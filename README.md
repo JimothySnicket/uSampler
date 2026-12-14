@@ -1,20 +1,18 @@
 # uSampler
 
-Professional-grade audio sampling workstation as a Chrome extension. Capture lossless audio from any browser tab, edit with precision, and export in WAV or MP3.
+Simple, lossless tab audio sampler built for Chrome's Side Panel. Capture audio from any browser tab right beside your video or player, zoom in for clean de-clicked cuts, drag clips straight out to your desktop or DAW, or save as WAV/MP3.
 
-This replaces $70+ audio capture software. All processing happens locally -- your samples never touch a server.
+All processing happens 100% locally — your recordings never leave your device.
 
 ## Features
 
-- **Lossless capture** -- AudioWorklet-based PCM recording at native sample rate (no Opus/lossy encoding)
-- **Waveform editing** -- crop, normalize, reverse, downsample, bitcrush with visual region selection
-- **3-band parametric EQ** with live visualization
-- **Spectral noise gate** for noise reduction
-- **Time stretching**
-- **Transient detection** and automatic sample chopping
-- **WAV export** (16/24/32-bit) and **MP3 export** (128-320 kbps)
-- **Session save/load** (ZIP-based)
-- **Sample management** -- rename, duplicate, delete, multi-select
+- **Docked Side Panel** — sits cleanly alongside YouTube, Spotify, or any tab without blocking playback controls (plus one-click expand to a full browser tab)
+- **Lossless tab capture** — AudioWorklet-based PCM recording at native sample rate while keeping your tab audible
+- **Precision zoom & de-clicked crop** — 1×–20× scroll-wheel zoom, slim cut handles, and automatic zero-crossing snap + 3 ms micro-fade to eliminate pops
+- **Drag straight to desktop or DAW** — grab the waveform, the Drag pill, or any clip row to drag out in your chosen WAV or MP3 format
+- **One-click Save & batch ZIP** — WAV (16-bit, 24-bit, 32-bit float) and MP3 (128, 192, 320 kbps), plus Export All (.zip)
+- **Sound tools (tucked away until needed)** — Noise Reduction, 3-band EQ with live curve preview, Time Stretch, Reverse, and one-click Normalize
+- **Automatic local clip storage** — clips auto-save in IndexedDB so they're still there when you reopen the panel
 
 ## Install
 
@@ -23,44 +21,36 @@ This replaces $70+ audio capture software. All processing happens locally -- you
 
 ### From Source
 ```bash
-npm install
+npm ci
 npm run build
 ```
 Then load `dist/` as an unpacked extension at `chrome://extensions/` (Developer mode).
 
-## Build Commands
+## Commands
 
 ```bash
-npm run build          # Production build (type-checks first)
-npm run build:watch    # Watch mode -- auto-rebuilds on changes
-npm run type-check     # TypeScript checking only
-npm run dev            # Vite dev server (UI testing, won't work as extension)
+npm run build            # Type-check and build production bundle into dist/
+npm run verify:manifest  # Validate dist/manifest.json permissions, CSP, and assets
+npm run type-check       # TypeScript checking only
+npm run dev              # Vite dev server (UI preview only)
 ```
 
 ## Tech Stack
 
 - React 19, TypeScript, Vite 6, Tailwind CSS v4
-- Vanilla JS audio core (Web Audio API) -- no framework dependency
-- AudioWorklet for lossless PCM capture
-- lamejs for MP3 encoding
-- JSZip for session export
-- Zustand for state management
-
-## Architecture
-
-The audio engine (`src/core/AudioEngine.js`) is pure vanilla JavaScript with no framework imports. React wraps it via Context (`src/context/AudioContext.tsx`). This separation keeps the audio core portable and testable.
-
-See [CLAUDE.md](./CLAUDE.md) for detailed architecture documentation.
+- Pure vanilla JS Web Audio core (`src/core/AudioEngine.js`) + AudioWorklet lossless PCM capture
+- Bundled LAME (`public/lame.all.js`) for local MP3 encoding
+- JSZip for batch ZIP export
 
 ## Permissions
 
 | Permission | Why |
 |-----------|-----|
-| `tabCapture` | Capture audio from browser tabs |
-| `activeTab` | Interact with the current tab |
-| `windows` | Open popup window |
-| `downloads` | Save exported audio files |
-| `storage` | Persist sessions and settings |
+| `sidePanel` | Open uSampler docked in Chrome's Side Panel |
+| `tabCapture` | Capture lossless audio from browser tabs |
+| `activeTab` | Connect to the active tab when you click the uSampler icon |
+| `downloads` | Save exported WAV, MP3, and ZIP files to your Downloads folder |
+| `storage` | Remember your preferred export format and settings locally |
 
 ## Third-Party Licenses
 

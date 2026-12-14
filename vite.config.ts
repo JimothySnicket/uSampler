@@ -27,13 +27,5 @@ export default defineConfig({
     },
     // Increase chunk size limit to reduce splitting
     chunkSizeWarningLimit: 1000,
-    // Ensure CommonJS modules are properly handled
-    commonjsOptions: {
-      include: [/lamejs/, /node_modules/],
-      transformMixedEsModules: true
-    }
   },
-  optimizeDeps: {
-    include: ['lamejs']
-  }
 });

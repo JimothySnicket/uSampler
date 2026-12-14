@@ -1,18 +1,21 @@
 {
     "manifest_version": 3,
     "name": "uSampler",
-    "version": "1.0.0",
-    "description": "High-fidelity sampler and audio recorder.",
+    "version": "2.0.0",
+    "description": "Simple, lossless tab audio sampler. Record, trim, clean up, and save WAV or MP3 right from Chrome's Side Panel.",
     "homepage_url": "https://github.com/JimothySnicket/uSampler",
     "permissions": [
+        "sidePanel",
         "tabCapture",
         "activeTab",
-        "windows",
         "downloads",
         "storage"
     ],
+    "side_panel": {
+        "default_path": "index.html"
+    },
     "action": {
-        "default_title": "Open Sampler"
+        "default_title": "Open uSampler"
     },
     "background": {
         "service_worker": "background.js"
